@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>قارئ تاريخ الإنتاج</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--tx:#17201d;--mut:#62706b;--bd:#d9e0dd;--pr:#0f766e;--prt:#fff;--dg:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1412;--card:#18201d;--tx:#edf2f0;--mut:#9aa8a2;--bd:#2a3531;--pr:#2dd4bf;--prt:#052420;--dg:#f97066}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.5}
+main{max-width:640px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input[type=text],input[type=date]{width:100%;padding:11px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;font-family:inherit}
+.row{display:flex;gap:8px}.row>div{flex:1}
+button,.btn{display:block;width:100%;padding:13px;border:0;border-radius:10px;background:var(--pr);color:var(--prt);font-size:16px;font-weight:600;cursor:pointer;text-align:center;font-family:inherit;margin:0}
+.sec{background:transparent!important;color:var(--tx)!important;border:1px solid var(--bd)!important}
+button:disabled{opacity:.5}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+video{width:100%;border-radius:8px;background:#000;display:block}
+#msg{font-size:14px;color:var(--mut);margin:10px 0 0;min-height:21px}
+.gap{height:8px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-weight:600}
+td button{padding:4px 10px;width:auto;font-size:13px;background:transparent;color:var(--dg);border:1px solid var(--bd)}
+details{margin-top:10px;font-size:13px;color:var(--mut)}
+pre{white-space:pre-wrap;direction:ltr;text-align:left;margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>قارئ تاريخ الإنتاج</h1>
+
+<div class="card">
+  <div id="camBox" style="display:none;margin-bottom:10px">
+    <video id="cam" playsinline muted></video>
+    <div class="gap"></div>
+    <div class="row">
+      <div><button id="cap">التقاط وقراءة</button></div>
+      <div><button id="camx" class="sec">إغلاق الكاميرا</button></div>
+    </div>
+  </div>
+
+  <button id="live">فتح الكاميرا</button>
+  <div class="gap"></div>
+  <input id="file" class="vh" type="file" accept="image/*" capture="environment">
+  <label class="btn sec" for="file" style="color:var(--tx);font-size:16px">تصوير بكاميرا الجهاز / اختيار صورة</label>
+
+  <div id="msg">قرّب الكاميرا من التاريخ حتى يملأ معظم الصورة.</div>
+  <details id="rawBox" style="display:none"><summary>النص المقروء من الصورة</summary><pre id="raw"></pre></details>
+
+  <label>اسم المنتج / الباركود</label>
+  <input id="item" type="text" autocomplete="off">
+  <div class="row">
+    <div><label>تاريخ الإنتاج</label><input id="prod" type="date"></div>
+    <div><label>تاريخ الانتهاء</label><input id="exp" type="date"></div>
+  </div>
+  <div class="gap"></div>
+  <button id="add">إضافة إلى الجدول</button>
+</div>
+
+<div class="card">
+  <div class="wrap">
+    <table>
+      <thead><tr><th>#</th><th>المنتج</th><th>الإنتاج</th><th>الانتهاء</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div id="empty" style="color:var(--mut);font-size:14px;padding:8px 0">لا توجد سجلات بعد.</div>
+  <div class="gap"></div>
+  <button id="xl" disabled>تصدير إلى إكسيل</button>
+  <div class="gap"></div>
+  <button id="clr" class="sec" disabled>مسح الكل</button>
+</div>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var data=[];
+  try{var s=localStorage.getItem("ds_rows");if(s)data=JSON.parse(s)||[]}catch(e){}
+  function save(){try{localStorage.setItem("ds_rows",JSON.stringify(data))}catch(e){}}
+  function msg(t){$("msg").textContent=t}
+
+  /* ---------- table ---------- */
+  function render(){
+    var tb=$("rows");tb.textContent="";
+    data.forEach(function(r,i){
+      var tr=document.createElement("tr");
+      [i+1,r.item,r.prod,r.exp].forEach(function(v){var td=document.createElement("td");td.textContent=v==null?"":v;tr.appendChild(td)});
+      var td=document.createElement("td"),b=document.createElement("button");
+      b.textContent="حذف";b.onclick=function(){data.splice(i,1);save();render()};
+      td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);
+    });
+    $("empty").style.display=data.length?"none":"block";
+    $("xl").disabled=$("clr").disabled=!data.length;
+  }
+
+  /* ---------- date parsing ---------- */
+  var MON={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
+  function p2(n){return (n<10?"0":"")+n}
+  function iso(y,m,d){
+    y=+y;m=+m;d=+d;if(y<100)y+=2000;
+    if(y<2000||y>2100||m<1||m>12||d<1||d>31)return null;
+    var t=new Date(y,m-1,d);if(t.getMonth()!==m-1)return null;
+    return y+"-"+p2(m)+"-"+p2(d);
+  }
+  function findDates(raw){
+    var t=raw.toUpperCase().replace(/(\d)O/g,"$10").replace(/O(\d)/g,"0$1").replace(/(\d)[IL|](?=\d)/g,"$11");
+    var found=[],m,re;
+    function mask(m){t=t.slice(0,m.index)+" ".repeat(m[0].length)+t.slice(m.index+m[0].length)}
+    // yyyy-mm-dd
+    re=/(\d{4})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})/g;
+    while((m=re.exec(t))){var v=iso(m[1],m[2],m[3]);if(v)found.push({v:v,i:m.index});}
+    t=t.replace(re,function(x){return " ".repeat(x.length)});
+    // dd-mm-yyyy
+    re=/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4}|\d{2})/g;
+    while((m=re.exec(t))){
+      var d=+m[1],mo=+m[2];if(mo>12&&d<=12){var x=d;d=mo;mo=x}
+      var v2=iso(m[3],mo,d);if(v2)found.push({v:v2,i:m.index});
+    }
+    t=t.replace(re,function(x){return " ".repeat(x.length)});
+    // 12DEC2026 / 12 DEC 26
+    re=/(\d{1,2})\s*[\/\-. ]?\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\s*[\/\-. ]?\s*(\d{4}|\d{2})/g;
+    while((m=re.exec(t))){var v3=iso(m[3],MON[m[2]],m[1]);if(v3)found.push({v:v3,i:m.index});}
+    found.sort(function(a,b){return a.i-b.i});
+    var up=raw.toUpperCase(),res={prod:"",exp:""},rest=[];
+    found.forEach(function(f){
+      var before=up.slice(Math.max(0,f.i-28),f.i);
+      var isExp=/EXP|USE\s*BY|BEST|B\.?B|END|EXPIRY/.test(before);
+      var isProd=/PRD|PROD|MFG|MAN|PKD|PACK|PRO/.test(before);
+      var lastE=Math.max(before.lastIndexOf("EXP"),before.lastIndexOf("USE"),before.lastIndexOf("BEST"));
+      var lastP=Math.max(before.lastIndexOf("PRD"),before.lastIndexOf("PROD"),before.lastIndexOf("MFG"),before.lastIndexOf("PKD"),before.lastIndexOf("PACK"));
+      if(isExp&&isProd){isExp=lastE>lastP;isProd=!isExp}
+      if(isExp&&!res.exp)res.exp=f.v;
+      else if(isProd&&!res.prod)res.prod=f.v;
+      else rest.push(f.v);
+    });
+    rest.sort();
+    rest.forEach(function(v){if(!res.prod&&(!res.exp||v<=res.exp))res.prod=v;else if(!res.exp)res.exp=v});
+    return res;
+  }
+
+  /* ---------- OCR ---------- */
+  var worker=null,busy=false;
+  async function getWorker(){
+    if(worker)return worker;
+    msg("جارٍ تحميل محرك القراءة (مرة واحدة فقط)...");
+    worker=await Tesseract.createWorker("eng",1,{logger:function(m){
+      if(m.status==="recognizing text")msg("جارٍ القراءة... "+Math.round(m.progress*100)+"%");
+    }});
+    await worker.setParameters({tessedit_pageseg_mode:"11",tessedit_char_whitelist:"0123456789/-.: ABCDEFGHIJKLMNOPQRSTUVWXYZ"});
+    return worker;
+  }
+  function prepare(src){
+    var w=src.videoWidth||src.naturalWidth||src.width,h=src.videoHeight||src.naturalHeight||src.height;
+    var k=Math.min(2,1800/Math.max(w,h));
+    var c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);
+    var x=c.getContext("2d");x.drawImage(src,0,0,c.width,c.height);
+    var im=x.getImageData(0,0,c.width,c.height),d=im.data,lo=255,hi=0,i,g;
+    for(i=0;i<d.length;i+=4){g=d[i]*.3+d[i+1]*.59+d[i+2]*.11;d[i]=d[i+1]=d[i+2]=g;if(g<lo)lo=g;if(g>hi)hi=g}
+    var sc=hi>lo?255/(hi-lo):1;
+    for(i=0;i<d.length;i+=4){g=(d[i]-lo)*sc;d[i]=d[i+1]=d[i+2]=g}
+    x.putImageData(im,0,0);
+    return c;
+  }
+  async function scan(src){
+    if(busy)return;busy=true;$("cap").disabled=$("live").disabled=true;
+    try{
+      var wk=await getWorker();
+      var r=await wk.recognize(prepare(src));
+      var txt=r.data.text||"";
+      $("raw").textContent=txt.trim()||"(لا يوجد نص)";$("rawBox").style.display="block";
+      var f=findDates(txt);
+      $("prod").value=f.prod;$("exp").value=f.exp;
+      msg(f.prod||f.exp?"تمت القراءة. راجع التواريخ وصحّحها إن لزم قبل الإضافة.":"لم يُعثر على تاريخ. قرّب أكثر أو حسّن الإضاءة، أو أدخله يدويًا.");
+    }catch(e){
+      msg("تعذرت القراءة. تأكد من الاتصال بالإنترنت وأعد المحاولة، أو أدخل التاريخ يدويًا.");
+    }finally{busy=false;$("cap").disabled=$("live").disabled=false}
+  }
+
+  /* ---------- camera ---------- */
+  var stream=null;
+  function stopCam(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}$("camBox").style.display="none"}
+  $("live").onclick=async function(){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg("المتصفح لا يدعم الكاميرا المباشرة. استخدم زر التصوير بكاميرا الجهاز.");return}
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false});
+      var v=$("cam");v.srcObject=stream;await v.play();$("camBox").style.display="block";
+      msg("وجّه الكاميرا نحو التاريخ ثم اضغط التقاط.");
+    }catch(e){stream=null;msg("لم يُسمح بفتح الكاميرا. اسمح بإذن الكاميرا للموقع، أو استخدم زر التصوير بكاميرا الجهاز.")}
+  };
+  $("cap").onclick=function(){var v=$("cam");if(v.videoWidth)scan(v)};
+  $("camx").onclick=stopCam;
+  $("file").addEventListener("change",function(){
+    var f=this.files&&this.files[0];this.value="";if(!f)return;
+    var img=new Image(),u=URL.createObjectURL(f);
+    img.onload=function(){scan(img);URL.revokeObjectURL(u)};
+    img.onerror=function(){msg("تعذر فتح الصورة.")};img.src=u;
+  });
+
+  /* ---------- add / clear / export ---------- */
+  $("add").onclick=function(){
+    var r={item:$("item").value.trim(),prod:$("prod").value,exp:$("exp").value};
+    if(!r.prod&&!r.exp){msg("أدخل تاريخ الإنتاج أو الانتهاء أولًا.");return}
+    data.push(r);save();render();
+    $("item").value=$("prod").value=$("exp").value="";$("rawBox").style.display="none";
+    msg("تمت الإضافة. صوّر المنتج التالي.");
+  };
+  $("clr").onclick=function(){
+    var b=$("clr");
+    if(b.dataset.s!=="1"){b.dataset.s="1";b.textContent="اضغط مرة أخرى للتأكيد";setTimeout(function(){b.dataset.s="";b.textContent="مسح الكل"},3000);return}
+    data=[];save();render();b.dataset.s="";b.textContent="مسح الكل";
+  };
+  function toDate(s){return s?new Date(s+"T00:00:00"):null}
+  $("xl").onclick=function(){
+    try{
+      var head=["#","المنتج","تاريخ الإنتاج","تاريخ الانتهاء","الأيام المتبقية"];
+      var aoa=[head].concat(data.map(function(r,i){return [i+1,r.item,toDate(r.prod),toDate(r.exp),null]}));
+      var ws=XLSX.utils.aoa_to_sheet(aoa,{cellDates:true});
+      data.forEach(function(r,i){
+        var n=i+2;
+        ["C","D"].forEach(function(c){var cell=ws[c+n];if(cell&&cell.t==="d")cell.z="yyyy-mm-dd"});
+        if(r.exp){
+          var days=Math.round((toDate(r.exp)-new Date(new Date().toDateString()))/864e5);
+          ws["E"+n]={t:"n",v:days,f:"D"+n+"-TODAY()"};
+        }
+      });
+      ws["!ref"]="A1:E"+(data.length+1);
+      ws["!cols"]=[{wch:5},{wch:28},{wch:16},{wch:16},{wch:16}];
+      var wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};
+      XLSX.utils.book_append_sheet(wb,ws,"التواريخ");
+      XLSX.writeFile(wb,"production-dates-"+new Date().toISOString().slice(0,10)+".xlsx",{cellDates:true});
+      msg("تم تجهيز ملف الإكسيل.");
+    }catch(e){msg("تعذر إنشاء الملف.")}
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>
