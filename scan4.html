@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>قارئ تاريخ الإنتاج</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--tx:#17201d;--mut:#62706b;--bd:#d9e0dd;--pr:#0f766e;--prt:#fff;--dg:#b42318;--wn:#c2410c;--sn:#a16207;--ok:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1412;--card:#18201d;--tx:#edf2f0;--mut:#9aa8a2;--bd:#2a3531;--pr:#2dd4bf;--prt:#052420;--dg:#f97066;--wn:#fb923c;--sn:#facc15;--ok:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.5}
+main{max-width:640px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input[type=text],input[type=date],input[type=password]{width:100%;padding:11px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;font-family:inherit}
+.row{display:flex;gap:8px;align-items:flex-end}.row>div{flex:1}
+button,.btn{display:block;width:100%;padding:13px;border:0;border-radius:10px;background:var(--pr);color:var(--prt);font-size:16px;font-weight:600;cursor:pointer;text-align:center;font-family:inherit;margin:0}
+.sec{background:transparent!important;color:var(--tx)!important;border:1px solid var(--bd)!important}
+button:disabled{opacity:.5}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+video{width:100%;border-radius:8px;background:#000;display:block}
+#shot{width:100%;max-height:200px;object-fit:contain;border-radius:8px;margin-top:10px;display:none;background:#000}
+#msg{font-size:14px;color:var(--mut);margin:10px 0 0;min-height:21px}
+#mode{font-size:12px;color:var(--mut);margin-top:4px}
+.gap{height:8px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-weight:600}
+td button{padding:4px 10px;width:auto;font-size:13px;background:transparent;color:var(--dg);border:1px solid var(--bd)}
+.s-bad{color:var(--dg);font-weight:700}.s-warn{color:var(--wn);font-weight:700}.s-soon{color:var(--sn);font-weight:700}.s-ok{color:var(--ok)}
+.swap{width:46px;padding:11px 0;flex:none}
+details{margin-top:10px;font-size:13px;color:var(--mut)}
+details summary{cursor:pointer}
+pre{white-space:pre-wrap;direction:ltr;text-align:left;margin:6px 0 0}
+.note{font-size:12px;color:var(--mut);margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>قارئ تاريخ الإنتاج</h1>
+
+<div class="card">
+  <div id="camBox" style="display:none;margin-bottom:10px">
+    <video id="cam" playsinline muted></video>
+    <div class="gap"></div>
+    <div class="row">
+      <div><button id="cap">التقاط وقراءة</button></div>
+      <div><button id="camx" class="sec">إغلاق الكاميرا</button></div>
+    </div>
+  </div>
+
+  <button id="live">فتح الكاميرا</button>
+  <div class="gap"></div>
+  <input id="file" class="vh" type="file" accept="image/*" capture="environment">
+  <label class="btn sec" for="file" style="color:var(--tx);font-size:16px;margin:0">تصوير بكاميرا الجهاز / اختيار صورة</label>
+
+  <img id="shot" alt="">
+  <div id="msg">قرّب الكاميرا من الملصق بحيث يظهر التاريخان بوضوح.</div>
+  <div id="mode"></div>
+  <details id="rawBox" style="display:none"><summary>النص المقروء (القراءة المحلية)</summary><pre id="raw"></pre></details>
+
+  <label>اسم المنتج / الباركود</label>
+  <input id="item" type="text" autocomplete="off">
+  <div class="row">
+    <div><label>تاريخ الإنتاج</label><input id="prod" type="date"></div>
+    <button id="swap" class="sec swap" title="تبديل">⇄</button>
+    <div><label>تاريخ الانتهاء</label><input id="exp" type="date"></div>
+  </div>
+  <div class="gap"></div>
+  <button id="add">إضافة إلى الجدول</button>
+
+  <details id="setBox">
+    <summary>إعدادات القراءة الدقيقة بالذكاء الاصطناعي</summary>
+    <p class="note">القراءة المحلية المجانية ضعيفة مع الطباعة الباهتة. بتفعيل هذا الوضع تُقرأ الصورة بنموذج ذكاء اصطناعي فتكون النتيجة أدق بكثير. المفتاح يُحفظ في متصفح هذا الجهاز فقط.</p>
+    <label>المزوّد</label>
+    <select id="prov" style="width:100%;padding:11px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;font-family:inherit">
+      <option value="gemini">Google Gemini (مجاني بحدود يومية)</option>
+      <option value="claude">Claude (مدفوع)</option>
+    </select>
+    <p class="note" id="provHelp"></p>
+    <label>مفتاح API</label>
+    <input id="key" type="password" autocomplete="off">
+    <label>اسم النموذج</label>
+    <input id="model" type="text" dir="ltr" autocomplete="off">
+    <label style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:15px"><input id="aiOn" type="checkbox" style="width:20px;height:20px"> تفعيل القراءة بالذكاء الاصطناعي</label>
+    <div class="gap"></div>
+    <div class="row"><div><button id="saveSet">حفظ الإعدادات</button></div><div><button id="delKey" class="sec">حذف المفتاح</button></div></div>
+  </details>
+</div>
+
+<div class="card">
+  <div class="wrap">
+    <table>
+      <thead><tr><th>#</th><th>المنتج</th><th>الإنتاج</th><th>الانتهاء</th><th>المتبقي</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div id="empty" style="color:var(--mut);font-size:14px;padding:8px 0">لا توجد سجلات بعد.</div>
+  <div class="gap"></div>
+  <button id="xl" disabled>تصدير إلى إكسيل</button>
+  <div class="gap"></div>
+  <button id="clr" class="sec" disabled>مسح الكل</button>
+</div>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var DEFAULTS={gemini:"gemini-3.8-flash",claude:"claude-sonnet-5-5"};
+  var NAMES={gemini:"Gemini",claude:"Claude"};
+  var data=[];
+  function ls(k){try{return localStorage.getItem(k)}catch(e){return null}}
+  function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+  function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+  function prov(){return ls("ds_prov")==="claude"?"claude":"gemini"}
+  function keyOf(p){return ls("ds_key_"+p)||""}
+  function modelOf(p){return ls("ds_model_"+p)||DEFAULTS[p]}
+  try{var s=ls("ds_rows");if(s)data=JSON.parse(s)||[]}catch(e){}
+  function save(){lsSet("ds_rows",JSON.stringify(data))}
+  function msg(t){$("msg").textContent=t}
+
+  /* ---------- status helpers ---------- */
+  function daysLeft(exp){
+    if(!exp)return null;
+    var t=new Date();t.setHours(0,0,0,0);
+    return Math.round((new Date(exp+"T00:00:00")-t)/864e5);
+  }
+  function statusText(d){
+    if(d==null)return "";
+    if(d<0)return "منتهي";
+    if(d===0)return "ينتهي اليوم";
+    if(d<=3)return "قريب";
+    return "سليم";
+  }
+  function leftLabel(d){
+    if(d==null)return "";
+    if(d<0)return "منتهي منذ "+(-d)+" يوم";
+    if(d===0)return "ينتهي اليوم";
+    return d+" يوم";
+  }
+  function cls(d){return d==null?"":d<0?"s-bad":d===0?"s-warn":d<=3?"s-soon":"s-ok"}
+
+  /* ---------- table ---------- */
+  function render(){
+    var tb=$("rows");tb.textContent="";
+    data.forEach(function(r,i){
+      var tr=document.createElement("tr");
+      [i+1,r.item,r.prod,r.exp].forEach(function(v){var td=document.createElement("td");td.textContent=v==null?"":v;tr.appendChild(td)});
+      var d=daysLeft(r.exp),tdd=document.createElement("td");
+      tdd.textContent=leftLabel(d);tdd.className=cls(d);tr.appendChild(tdd);
+      var td=document.createElement("td"),b=document.createElement("button");
+      b.textContent="حذف";b.onclick=function(){data.splice(i,1);save();render()};
+      td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);
+    });
+    $("empty").style.display=data.length?"none":"block";
+    $("xl").disabled=$("clr").disabled=!data.length;
+  }
+
+  /* ---------- date parsing (local OCR) ---------- */
+  var MON={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
+  function p2(n){return (n<10?"0":"")+n}
+  function iso(y,m,d){
+    y=+y;m=+m;d=+d;if(y<100)y+=2000;
+    if(y<2000||y>2100||m<1||m>12||d<1||d>31)return null;
+    var t=new Date(y,m-1,d);if(t.getMonth()!==m-1)return null;
+    return y+"-"+p2(m)+"-"+p2(d);
+  }
+  function findDates(raw){
+    var t=raw.toUpperCase().replace(/(\d)O/g,"$10").replace(/O(\d)/g,"0$1").replace(/(\d)[IL|](?=\d)/g,"$11");
+    var found=[],m,re;
+    re=/(\d{4})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})/g;
+    while((m=re.exec(t))){var v=iso(m[1],m[2],m[3]);if(v)found.push({v:v,i:m.index});}
+    t=t.replace(re,function(x){return " ".repeat(x.length)});
+    re=/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4}|\d{2})/g;
+    while((m=re.exec(t))){
+      var d=+m[1],mo=+m[2];if(mo>12&&d<=12){var x=d;d=mo;mo=x}
+      var v2=iso(m[3],mo,d);if(v2)found.push({v:v2,i:m.index});
+    }
+    t=t.replace(re,function(x){return " ".repeat(x.length)});
+    re=/(\d{1,2})\s*[\/\-. ]?\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\s*[\/\-. ]?\s*(\d{4}|\d{2})/g;
+    while((m=re.exec(t))){var v3=iso(m[3],MON[m[2]],m[1]);if(v3)found.push({v:v3,i:m.index});}
+    found.sort(function(a,b){return a.i-b.i});
+    var seen={},vals=[];
+    found.forEach(function(f){if(!seen[f.v]){seen[f.v]=1;vals.push(f)}});
+    var res={prod:"",exp:""};
+    if(vals.length>=2){
+      var sorted=vals.map(function(f){return f.v}).sort();
+      res.prod=sorted[0];res.exp=sorted[sorted.length-1];
+    }else if(vals.length===1){
+      var before=raw.toUpperCase().slice(Math.max(0,vals[0].i-30),vals[0].i);
+      if(/EXP|USE\s*BY|BEST|END/.test(before))res.exp=vals[0].v;else res.prod=vals[0].v;
+    }
+    return res;
+  }
+  function guessItem(raw){
+    var best="",bs=0;
+    raw.split(/\n/).forEach(function(l){
+      l=l.trim();
+      if(!/^[A-Z][A-Z .&'-]{5,}$/.test(l))return;
+      if(/PRICE|DATE|EXPIRY|PACKED|WEIGHT|UNIT|PANDA|HYPER|KG/.test(l))return;
+      if(l.length>bs){bs=l.length;best=l}
+    });
+    return best;
+  }
+
+  /* ---------- image helpers ---------- */
+  function toCanvas(src,maxSide){
+    var w=src.videoWidth||src.naturalWidth||src.width,h=src.videoHeight||src.naturalHeight||src.height;
+    var k=Math.min(1,maxSide/Math.max(w,h));
+    var c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);
+    c.getContext("2d").drawImage(src,0,0,c.width,c.height);
+    return c;
+  }
+  function prepare(src){
+    var w=src.videoWidth||src.naturalWidth||src.width,h=src.videoHeight||src.naturalHeight||src.height;
+    var k=Math.min(2,1800/Math.max(w,h));
+    var c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);
+    var x=c.getContext("2d");x.drawImage(src,0,0,c.width,c.height);
+    var im=x.getImageData(0,0,c.width,c.height),d=im.data,lo=255,hi=0,i,g;
+    for(i=0;i<d.length;i+=4){g=d[i]*.3+d[i+1]*.59+d[i+2]*.11;d[i]=d[i+1]=d[i+2]=g;if(g<lo)lo=g;if(g>hi)hi=g}
+    var sc=hi>lo?255/(hi-lo):1;
+    for(i=0;i<d.length;i+=4){g=(d[i]-lo)*sc;d[i]=d[i+1]=d[i+2]=g}
+    x.putImageData(im,0,0);
+    return c;
+  }
+
+  /* ---------- local OCR (fallback) ---------- */
+  var worker=null;
+  function withTimeout(p,ms){
+    return Promise.race([p,new Promise(function(_,rej){setTimeout(function(){rej(new Error("انتهت المهلة"))},ms)})]);
+  }
+  async function getWorker(){
+    if(worker)return worker;
+    if(typeof Tesseract==="undefined")throw new Error("مكتبة القراءة لم تُحمَّل");
+    msg("جارٍ تحميل محرك القراءة المحلي (مرة واحدة فقط)...");
+    var w=await withTimeout(Tesseract.createWorker("eng",1,{
+      langPath:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int",
+      logger:function(m){
+        if(m.status==="recognizing text")msg("جارٍ القراءة... "+Math.round(m.progress*100)+"%");
+        else if(m.status)msg("تحميل المحرك: "+m.status+" "+Math.round((m.progress||0)*100)+"%");
+      }
+    }),90000);
+    await w.setParameters({tessedit_pageseg_mode:"11",tessedit_char_whitelist:"0123456789/-.:@ ABCDEFGHIJKLMNOPQRSTUVWXYZ"});
+    worker=w;return w;
+  }
+  async function localRead(src){
+    var wk=await getWorker();
+    var r=await wk.recognize(prepare(src));
+    var txt=r.data.text||"";
+    $("raw").textContent=txt.trim()||"(لا يوجد نص)";$("rawBox").style.display="block";
+    var f=findDates(txt);
+    return {prod:f.prod,exp:f.exp,item:guessItem(txt)};
+  }
+
+  /* ---------- AI read (Claude vision) ---------- */
+  function parseAiText(txt){
+    var m=String(txt).match(/\{[\s\S]*\}/);
+    if(!m)throw new Error("رد غير مفهوم");
+    var o=JSON.parse(m[0]);
+    function okDate(v){return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&iso(v.slice(0,4),v.slice(5,7),v.slice(8,10))?v:""}
+    return {item:typeof o.item==="string"?o.item:"",prod:okDate(o.prod),exp:okDate(o.exp),note:typeof o.note==="string"?o.note:""};
+  }
+  var AI_PROMPT="اقرأ هذه الصورة لملصق منتج غذائي. استخرج تاريخ الإنتاج أو التعبئة (Production / Packed / MFG) وتاريخ الانتهاء (Expiry / EXP / Best before) واسم المنتج (بالإنجليزية إن وُجد). "+
+    "التواريخ ميلادية وصيغتها غالبًا يوم/شهر/سنة، وتجاهل أي وقت بجانب التاريخ مثل 16:03. إن ظهر شهر وسنة فقط فاستخدم اليوم 01. إن لم تكن متأكدًا من تاريخ أو كان هجريًا فقط فضع null واذكر السبب في note. "+
+    "أرجع JSON فقط بدون أي شرح: {\"item\":string|null,\"prod\":\"YYYY-MM-DD\"|null,\"exp\":\"YYYY-MM-DD\"|null,\"note\":string|null}";
+  async function aiRead(src){
+    var p=prov(),key=keyOf(p),model=modelOf(p);
+    var b64=toCanvas(src,1400).toDataURL("image/jpeg",0.8).split(",")[1];
+    var res;
+    if(p==="gemini"){
+      var gurl="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent";
+      var gen=function(th){
+        var cfg={responseMimeType:"application/json"};
+        if(th)cfg.thinkingConfig={thinkingLevel:"low"};
+        return withTimeout(fetch(gurl,{
+          method:"POST",
+          headers:{"content-type":"application/json","x-goog-api-key":key},
+          body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:"image/jpeg",data:b64}},{text:AI_PROMPT}]}],generationConfig:cfg})
+        }),60000);
+      };
+      res=await gen(true);
+      if(res.status===400){
+        var t0="";try{t0=await res.clone().text()}catch(e){}
+        if(/thinking/i.test(t0))res=await gen(false);
+      }
+    }else{
+      res=await withTimeout(fetch("https://api.anthropic.com/v1/messages",{
+        method:"POST",
+        headers:{"content-type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+        body:JSON.stringify({model:model,max_tokens:400,messages:[{role:"user",content:[
+          {type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},
+          {type:"text",text:AI_PROMPT}]}]})
+      }),60000);
+    }
+    if(!res.ok){
+      var t="";try{t=await res.text()}catch(e){}
+      if(res.status===401||res.status===403||(p==="gemini"&&res.status===400&&/API key/i.test(t)))throw new Error("المفتاح غير صحيح أو غير مصرّح");
+      if(res.status===404)throw new Error("اسم النموذج غير صحيح");
+      if(res.status===429)throw new Error("تجاوزت حد الاستخدام");
+      throw new Error("HTTP "+res.status+" "+t.slice(0,120));
+    }
+    var j=await res.json(),txt;
+    if(p==="gemini"){
+      var parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
+      txt=parts.map(function(x){return x.text||""}).join("");
+      if(!txt)throw new Error("رد فارغ");
+    }else{
+      txt=(j.content||[]).filter(function(b){return b.type==="text"}).map(function(b){return b.text}).join("");
+    }
+    return parseAiText(txt);
+  }
+
+  /* ---------- scan flow ---------- */
+  var busy=false;
+  function aiEnabled(){return ls("ds_ai")==="1"&&!!keyOf(prov())}
+  function setBusy(b){busy=b;$("cap").disabled=$("live").disabled=b}
+  function fill(r){
+    var p=r.prod,e=r.exp;
+    if(p&&e&&p>e){var t=p;p=e;e=t}
+    $("prod").value=p||"";$("exp").value=e||"";
+    if(r.item)$("item").value=r.item;
+    return !!(p||e);
+  }
+  async function scan(src){
+    if(busy)return;setBusy(true);
+    try{
+      var sh=$("shot");sh.src=toCanvas(src,800).toDataURL("image/jpeg",0.6);sh.style.display="block";
+      $("rawBox").style.display="none";
+      var r=null,mode="",secs="";
+      if(aiEnabled()){
+        var t0=Date.now();
+        msg("جارٍ قراءة الصورة بالذكاء الاصطناعي...");
+        var tm=setInterval(function(){msg("جارٍ قراءة الصورة بالذكاء الاصطناعي... "+Math.round((Date.now()-t0)/1000)+" ث")},500);
+        try{r=await aiRead(src);mode="ai";secs=((Date.now()-t0)/1000).toFixed(1)}
+        catch(e){msg("تعذرت القراءة بالذكاء الاصطناعي ("+((e&&e.message)||e)+"). جارٍ استخدام القراءة المحلية...")}
+        finally{clearInterval(tm)}
+      }
+      if(!r){r=await localRead(src);mode="local"}
+      var ok=fill(r);
+      $("mode").textContent=mode==="ai"?"تمت القراءة بالذكاء الاصطناعي ("+NAMES[prov()]+"، "+secs+" ث)":"تمت القراءة محليًا (دقة أقل)";
+      if(ok)msg("راجع التاريخين قبل الإضافة."+(r.note?" ("+r.note+")":""));
+      else msg("لم يُعثر على تاريخ"+(r.note?": "+r.note:"")+". قرّب أكثر أو حسّن الإضاءة، أو أدخله يدويًا.");
+    }catch(e){
+      worker=null;
+      msg("تعذرت القراءة ("+((e&&e.message)||e)+"). أعد المحاولة أو أدخل التاريخ يدويًا.");
+    }finally{setBusy(false)}
+  }
+
+  /* ---------- camera ---------- */
+  var stream=null;
+  function stopCam(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}$("camBox").style.display="none"}
+  $("live").onclick=async function(){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg("المتصفح لا يدعم الكاميرا المباشرة. استخدم زر التصوير بكاميرا الجهاز.");return}
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:3840},height:{ideal:2160}},audio:false});
+      var v=$("cam");v.srcObject=stream;await v.play();$("camBox").style.display="block";
+      msg("وجّه الكاميرا نحو الملصق، ثبّت الموبايل ثانية، ثم اضغط التقاط.");
+    }catch(e){stream=null;msg("لم يُسمح بفتح الكاميرا. اسمح بإذن الكاميرا للموقع، أو استخدم زر التصوير بكاميرا الجهاز.")}
+  };
+  $("cap").onclick=function(){var v=$("cam");if(!v.videoWidth)return;var c=toCanvas(v,4000);stopCam();scan(c)};
+  $("camx").onclick=stopCam;
+  $("file").addEventListener("change",function(){
+    var f=this.files&&this.files[0];this.value="";if(!f)return;
+    var img=new Image(),u=URL.createObjectURL(f);
+    img.onload=function(){scan(img);URL.revokeObjectURL(u)};
+    img.onerror=function(){msg("تعذر فتح الصورة.")};img.src=u;
+  });
+
+  /* ---------- form buttons ---------- */
+  $("swap").onclick=function(){var a=$("prod").value;$("prod").value=$("exp").value;$("exp").value=a};
+  $("add").onclick=function(){
+    var r={item:$("item").value.trim(),prod:$("prod").value,exp:$("exp").value};
+    if(!r.prod&&!r.exp){msg("أدخل تاريخ الإنتاج أو الانتهاء أولًا.");return}
+    if(r.prod&&r.exp&&r.prod>r.exp){msg("تاريخ الإنتاج بعد تاريخ الانتهاء. تأكد منهما أو اضغط زر التبديل ⇄.");return}
+    data.push(r);save();render();
+    $("item").value=$("prod").value=$("exp").value="";$("rawBox").style.display="none";$("shot").style.display="none";$("mode").textContent="";
+    msg("تمت الإضافة. صوّر المنتج التالي.");
+  };
+  $("clr").onclick=function(){
+    var b=$("clr");
+    if(b.dataset.s!=="1"){b.dataset.s="1";b.textContent="اضغط مرة أخرى للتأكيد";setTimeout(function(){b.dataset.s="";b.textContent="مسح الكل"},3000);return}
+    data=[];save();render();b.dataset.s="";b.textContent="مسح الكل";
+  };
+
+  /* ---------- settings ---------- */
+  var HELP={
+    gemini:"مفتاح مجاني من aistudio.google.com/apikey (بدون بطاقة) وبحدود استخدام يومية. تنبيه: Google قد تستخدم بيانات الاستخدام المجاني لتحسين منتجاتها، فلا تصوّر مستندات حساسة.",
+    claude:"مفتاح مدفوع من platform.claude.com ويُحاسَب بالاستخدام. أنشئ مفتاحًا مخصصًا لهذه الأداة وحدّد له حدّ إنفاق."
+  };
+  function loadSet(){
+    var p=prov();
+    $("prov").value=p;$("model").value=modelOf(p);$("key").value="";
+    $("key").placeholder=keyOf(p)?"(مفتاح محفوظ)":(p==="gemini"?"AIza...":"sk-ant-...");
+    $("provHelp").textContent=HELP[p];
+    $("aiOn").checked=ls("ds_ai")==="1"&&!!keyOf(p);
+  }
+  $("prov").onchange=function(){lsSet("ds_prov",$("prov").value);loadSet()};
+  $("saveSet").onclick=function(){
+    var p=$("prov").value;lsSet("ds_prov",p);
+    var k=$("key").value.trim();
+    if(k)lsSet("ds_key_"+p,k);
+    lsSet("ds_model_"+p,$("model").value.trim()||DEFAULTS[p]);
+    var on=$("aiOn").checked;
+    if(on&&!keyOf(p)){msg("أدخل مفتاح API أولًا.");$("aiOn").checked=false;return}
+    lsSet("ds_ai",on?"1":"0");
+    loadSet();
+    msg(on?"تم تفعيل القراءة بالذكاء الاصطناعي ("+NAMES[p]+").":"تم حفظ الإعدادات.");
+  };
+  $("delKey").onclick=function(){
+    var p=$("prov").value;lsDel("ds_key_"+p);lsSet("ds_ai","0");
+    loadSet();msg("تم حذف المفتاح من هذا الجهاز.");
+  };
+  loadSet();
+
+  /* ---------- Excel ---------- */
+  function toDate(s){return s?new Date(s+"T00:00:00"):null}
+  $("xl").onclick=function(){
+    try{
+      var head=["#","المنتج","تاريخ الإنتاج","تاريخ الانتهاء","الأيام المتبقية","الحالة"];
+      var aoa=[head].concat(data.map(function(r,i){return [i+1,r.item,toDate(r.prod),toDate(r.exp),null,null]}));
+      var ws=XLSX.utils.aoa_to_sheet(aoa,{cellDates:true});
+      data.forEach(function(r,i){
+        var n=i+2;
+        ["C","D"].forEach(function(c){var cell=ws[c+n];if(cell&&cell.t==="d")cell.z="yyyy-mm-dd"});
+        if(r.exp){
+          var d=daysLeft(r.exp);
+          ws["E"+n]={t:"n",v:d,f:"D"+n+"-TODAY()"};
+          ws["F"+n]={t:"s",v:statusText(d),f:'IF(D'+n+'-TODAY()<0,"منتهي",IF(D'+n+'-TODAY()=0,"ينتهي اليوم",IF(D'+n+'-TODAY()<=3,"قريب","سليم")))'};
+        }
+      });
+      ws["!ref"]="A1:F"+(data.length+1);
+      ws["!cols"]=[{wch:5},{wch:28},{wch:16},{wch:16},{wch:16},{wch:14}];
+      var wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};
+      XLSX.utils.book_append_sheet(wb,ws,"التواريخ");
+      XLSX.writeFile(wb,"production-dates-"+new Date().toISOString().slice(0,10)+".xlsx",{cellDates:true});
+      msg("تم تجهيز ملف الإكسيل.");
+    }catch(e){msg("تعذر إنشاء الملف.")}
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>
